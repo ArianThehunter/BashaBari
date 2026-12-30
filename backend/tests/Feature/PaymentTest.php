@@ -12,6 +12,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PaymentTest extends TestCase
@@ -317,6 +318,48 @@ class PaymentTest extends TestCase
         $this->assertSame(1, LedgerEntry::withoutGlobalScope('organization')
             ->where('payment_id', $payment->id)
             ->count());
+    }
+
+    #[DataProvider('settledPayments')]
+    public function test_a_callback_cannot_change_a_payment_that_is_not_pending(
+        string $status,
+        string $callbackAmount,
+        int $expectedResponse,
+    ): void {
+        $org = Organization::factory()->create();
+        $tenant = Tenant::factory()->create(['organization_id' => $org->id]);
+
+        $payment = Payment::create([
+            'organization_id' => $org->id,
+            'tenant_id' => $tenant->id,
+            'transaction_number' => 'TRX-202608-SETTLED',
+            'payment_method' => 'sslcommerz',
+            'amount' => 1000000,
+            'payment_date' => '2026-08-01',
+            'status' => $status,
+        ]);
+
+        $this->postJson('/api/v1/gateway/sslcommerz/ipn', $this->signedCallback([
+            'tran_id' => 'TRX-202608-SETTLED',
+            'amount' => $callbackAmount,
+        ]))->assertStatus($expectedResponse);
+
+        $this->assertDatabaseHas('payments', ['id' => $payment->id, 'status' => $status]);
+        $this->assertDatabaseMissing('ledger_entries', ['payment_id' => $payment->id]);
+    }
+
+    /**
+     * @return array<string, array{string, string, int}>
+     */
+    public static function settledPayments(): array
+    {
+        return [
+            'completed, replayed' => ['completed', '10000.00', 200],
+            'refunded, replayed' => ['refunded', '10000.00', 200],
+            'refunded, wrong amount' => ['refunded', '1.00', 200],
+            'failed, late success' => ['failed', '10000.00', 422],
+            'cancelled, late success' => ['cancelled', '10000.00', 422],
+        ];
     }
 
     public function test_a_payment_cannot_be_attached_to_another_organizations_invoice(): void

@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\PaymentStatus;
+use App\Exceptions\InvalidPaymentTransitionException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\InitiateSslcommerzRequest;
 use App\Http\Requests\StorePaymentRequest;
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Services\Payment\GatewayValidation;
 use App\Services\Payment\PaymentGatewayInterface;
 use App\Services\Payment\PaymentReconciler;
 use App\Support\BusinessTime;
@@ -143,38 +146,61 @@ class PaymentController extends Controller
                 return response()->json(['message' => 'Callback rejected.'], 422);
             }
 
-            if ($payment->status === 'completed') {
-                return response()->json(['message' => 'Payment already recorded.']);
-            }
+            return $this->context->forOrganization(
+                $payment->organization_id,
+                fn () => $this->settleCallback($payment, $validation),
+            );
+        });
+    }
 
+    /**
+     * Apply an authenticated callback to the payment it names.
+     */
+    private function settleCallback(Payment $payment, GatewayValidation $validation): JsonResponse
+    {
+        try {
             // The gateway is the authority on what was actually captured.
             if ($validation->amountPoisha !== (int) $payment->amount) {
+                $this->reconciler->fail($payment, 'Amount mismatch on gateway validation.');
+
                 Log::critical('SSLCommerz amount mismatch', [
-                    'tran_id' => $tranId,
+                    'tran_id' => $payment->transaction_number,
                     'expected_poisha' => (int) $payment->amount,
                     'reported_poisha' => $validation->amountPoisha,
                 ]);
 
-                $payment->update(['status' => 'failed', 'notes' => 'Amount mismatch on gateway validation.']);
-
                 return response()->json(['message' => 'Callback rejected.'], 422);
             }
 
-            return $this->context->forOrganization($payment->organization_id, function () use ($payment, $validation) {
-                $captured = $this->reconciler->capture($payment, [
-                    'val_id' => $validation->valId,
-                    'bank_tran_id' => $validation->bankTransactionId,
-                    'card_type' => $validation->cardType,
-                    'card_no' => $validation->cardNo,
-                    'raw_response' => $validation->rawPayload,
-                ], "Rent payment via SSLCommerz ({$validation->cardType}) — Tran #: {$payment->transaction_number}");
+            $captured = $this->reconciler->capture($payment, [
+                'val_id' => $validation->valId,
+                'bank_tran_id' => $validation->bankTransactionId,
+                'card_type' => $validation->cardType,
+                'card_no' => $validation->cardNo,
+                'raw_response' => $validation->rawPayload,
+            ], "Rent payment via SSLCommerz ({$validation->cardType}) — Tran #: {$payment->transaction_number}");
+        } catch (InvalidPaymentTransitionException $e) {
+            // A repeat of a callback we already settled. Gateways retry until
+            // they get a 200, so acknowledge it.
+            if (in_array($e->from, [PaymentStatus::Completed, PaymentStatus::Refunded], true)) {
+                return response()->json(['message' => 'Payment already recorded.']);
+            }
 
-                return response()->json([
-                    'message' => 'Payment validated and reconciled.',
-                    'data' => ['transaction_number' => $captured->transaction_number, 'status' => $captured->status],
-                ]);
-            });
-        });
+            // The gateway says it took money for a payment we had given up on.
+            // Someone has to look at it; crediting it automatically could be wrong.
+            Log::critical('SSLCommerz callback for a payment that is not pending', [
+                'tran_id' => $payment->transaction_number,
+                'status' => $e->from->value,
+                'reported_poisha' => $validation->amountPoisha,
+            ]);
+
+            return response()->json(['message' => 'Callback rejected.'], 422);
+        }
+
+        return response()->json([
+            'message' => 'Payment validated and reconciled.',
+            'data' => ['transaction_number' => $captured->transaction_number, 'status' => $captured->status],
+        ]);
     }
 
     /**
@@ -231,14 +257,6 @@ class PaymentController extends Controller
         }
 
         $payment = Payment::findOrFail($id);
-
-        if ($payment->status === 'refunded') {
-            return response()->json(['message' => 'Payment is already refunded.'], 422);
-        }
-
-        if ($payment->status !== 'completed') {
-            return response()->json(['message' => 'Only completed payments can be refunded.'], 422);
-        }
 
         $refunded = $this->reconciler->refund($payment);
 

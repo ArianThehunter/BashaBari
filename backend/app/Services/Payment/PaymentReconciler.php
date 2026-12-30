@@ -2,6 +2,8 @@
 
 namespace App\Services\Payment;
 
+use App\Enums\PaymentStatus;
+use App\Exceptions\InvalidPaymentTransitionException;
 use App\Models\Invoice;
 use App\Models\LedgerEntry;
 use App\Models\Payment;
@@ -43,7 +45,7 @@ class PaymentReconciler
         return DB::transaction(function () use ($attributes) {
             $invoice = $this->lockInvoice($attributes['invoice_id'] ?? null);
 
-            $payment = Payment::create(array_merge($attributes, ['status' => 'completed']));
+            $payment = Payment::create(array_merge($attributes, ['status' => PaymentStatus::Completed->value]));
 
             $this->rebalance($invoice);
 
@@ -62,20 +64,16 @@ class PaymentReconciler
     /**
      * Mark a gateway payment captured and apply it to its invoice.
      *
-     * Idempotent: a payment that is already completed is returned untouched.
-     *
      * @param  array<string, mixed>  $gatewayFields
+     *
+     * @throws InvalidPaymentTransitionException unless the payment is pending
      */
     public function capture(Payment $payment, array $gatewayFields, string $description): Payment
     {
         return DB::transaction(function () use ($payment, $gatewayFields, $description) {
             [$invoice, $locked] = $this->lock($payment);
 
-            if ($locked->status === 'completed') {
-                return $locked;
-            }
-
-            $locked->update(array_merge($gatewayFields, ['status' => 'completed']));
+            $this->transition($locked, PaymentStatus::Completed, $gatewayFields);
 
             $this->rebalance($invoice);
 
@@ -94,18 +92,14 @@ class PaymentReconciler
     /**
      * Refund a payment and put its amount back on the invoice.
      *
-     * Idempotent: a payment that is already refunded is returned untouched.
+     * @throws InvalidPaymentTransitionException unless the payment is completed
      */
     public function refund(Payment $payment): Payment
     {
         return DB::transaction(function () use ($payment) {
             [$invoice, $locked] = $this->lock($payment);
 
-            if ($locked->status === 'refunded') {
-                return $locked;
-            }
-
-            $locked->update(['status' => 'refunded']);
+            $this->transition($locked, PaymentStatus::Refunded);
 
             $this->rebalance($invoice);
 
@@ -119,6 +113,41 @@ class PaymentReconciler
 
             return $locked;
         });
+    }
+
+    /**
+     * Mark a gateway payment failed. No money moved, so nothing else changes.
+     *
+     * @throws InvalidPaymentTransitionException unless the payment is pending
+     */
+    public function fail(Payment $payment, string $reason): Payment
+    {
+        return DB::transaction(function () use ($payment, $reason) {
+            [, $locked] = $this->lock($payment);
+
+            $this->transition($locked, PaymentStatus::Failed, ['notes' => $reason]);
+
+            return $locked;
+        });
+    }
+
+    /**
+     * Change the status of a payment that is already locked.
+     *
+     * The lock matters: checked against an unlocked copy, a refund could commit
+     * between the check and the update.
+     *
+     * @param  array<string, mixed>  $fields
+     */
+    private function transition(Payment $locked, PaymentStatus $next, array $fields = []): void
+    {
+        $current = PaymentStatus::from($locked->status);
+
+        if (! $current->canBecome($next)) {
+            throw new InvalidPaymentTransitionException($current, $next);
+        }
+
+        $locked->update(array_merge($fields, ['status' => $next->value]));
     }
 
     /**
@@ -164,7 +193,7 @@ class PaymentReconciler
 
         $paid = (int) Payment::query()
             ->where('invoice_id', $invoice->id)
-            ->where('status', 'completed')
+            ->where('status', PaymentStatus::Completed->value)
             ->sum('amount');
 
         $due = max(0, (int) $invoice->total_amount - $paid);
