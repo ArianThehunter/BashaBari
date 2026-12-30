@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\InitiateSslcommerzRequest;
 use App\Http\Requests\StorePaymentRequest;
 use App\Models\Invoice;
-use App\Models\LedgerEntry;
 use App\Models\Payment;
 use App\Services\Payment\PaymentGatewayInterface;
 use App\Services\Payment\PaymentReconciler;
@@ -15,7 +14,6 @@ use App\Support\OrganizationContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class PaymentController extends Controller
@@ -187,38 +185,20 @@ class PaymentController extends Controller
         $data = $request->validated();
         $amountPoisha = (int) round($data['amount_bdt'] * 100);
 
-        $payment = DB::transaction(function () use ($data, $amountPoisha) {
-            $payment = Payment::create([
-                'organization_id' => $this->context->idOrFail(),
-                'invoice_id' => $data['invoice_id'] ?? null,
-                'tenant_id' => $data['tenant_id'],
-                'unit_id' => $data['unit_id'] ?? null,
-                'transaction_number' => PaymentReconciler::newTransactionId(),
-                'payment_method' => $data['payment_method'],
-                'amount' => $amountPoisha,
-                'store_amount' => $amountPoisha,
-                'currency' => 'BDT',
-                'payment_date' => $data['payment_date'],
-                'status' => 'completed',
-                'reference_number' => $data['reference_number'] ?? null,
-                'notes' => $data['notes'] ?? null,
-            ]);
-
-            $this->reconciler->applyToInvoice($payment);
-
-            LedgerEntry::create([
-                'organization_id' => $payment->organization_id,
-                'payment_id' => $payment->id,
-                'invoice_id' => $payment->invoice_id,
-                'type' => 'income',
-                'category' => 'rent',
-                'amount' => $amountPoisha,
-                'entry_date' => $data['payment_date'],
-                'description' => "Manual payment ({$data['payment_method']}) — Tran #: {$payment->transaction_number}",
-            ]);
-
-            return $payment;
-        });
+        $payment = $this->reconciler->record([
+            'organization_id' => $this->context->idOrFail(),
+            'invoice_id' => $data['invoice_id'] ?? null,
+            'tenant_id' => $data['tenant_id'],
+            'unit_id' => $data['unit_id'] ?? null,
+            'transaction_number' => PaymentReconciler::newTransactionId(),
+            'payment_method' => $data['payment_method'],
+            'amount' => $amountPoisha,
+            'store_amount' => $amountPoisha,
+            'currency' => 'BDT',
+            'payment_date' => $data['payment_date'],
+            'reference_number' => $data['reference_number'] ?? null,
+            'notes' => $data['notes'] ?? null,
+        ]);
 
         return response()->json([
             'message' => 'Payment recorded successfully.',
@@ -260,31 +240,7 @@ class PaymentController extends Controller
             return response()->json(['message' => 'Only completed payments can be refunded.'], 422);
         }
 
-        $refunded = DB::transaction(function () use ($payment) {
-            $locked = Payment::query()->whereKey($payment->getKey())->lockForUpdate()->first();
-
-            if ($locked->status === 'refunded') {
-                return $locked;
-            }
-
-            $locked->update(['status' => 'refunded']);
-
-            // Reverse the invoice balance now this payment no longer counts.
-            $this->reconciler->applyToInvoice($locked);
-
-            LedgerEntry::create([
-                'organization_id' => $locked->organization_id,
-                'payment_id' => $locked->id,
-                'invoice_id' => $locked->invoice_id,
-                'type' => 'refund',
-                'category' => 'advance_rent',
-                'amount' => $locked->amount,
-                'entry_date' => BusinessTime::todayString(),
-                'description' => "BD-008 advance rent refund — Tran #: {$locked->transaction_number}",
-            ]);
-
-            return $locked->fresh();
-        });
+        $refunded = $this->reconciler->refund($payment);
 
         return response()->json([
             'message' => 'Payment refunded under the BD-008 advance rent refund policy.',
