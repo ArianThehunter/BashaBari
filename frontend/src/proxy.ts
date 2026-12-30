@@ -15,7 +15,12 @@ import { NextResponse, type NextRequest } from "next/server";
  * API remains the authority on every request.
  */
 
-const SESSION_COOKIES = ["laravel_session", "bashabari_session"];
+/**
+ * Laravel names the cookie after APP_NAME ("bashabari-session", or
+ * "laravel-session" when unset), and SESSION_COOKIE can override it. Matching
+ * the ending means a backend setting cannot lock everyone out of the app.
+ */
+const SESSION_COOKIE = /[-_]session$/;
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -35,21 +40,18 @@ const PROTECTED_PREFIXES = [
   "/tenant-portal",
 ];
 
-const AUTH_PAGES = ["/login", "/register"];
-
 function hasSessionCookie(request: NextRequest): boolean {
-  return SESSION_COOKIES.some((name) => Boolean(request.cookies.get(name)?.value));
+  return request.cookies.getAll().some(({ name, value }) => SESSION_COOKIE.test(name) && Boolean(value));
 }
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const authenticated = hasSessionCookie(request);
 
   const isProtected = PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 
-  if (isProtected && !authenticated) {
+  if (isProtected && !hasSessionCookie(request)) {
     const login = request.nextUrl.clone();
     login.pathname = "/login";
     login.search = "";
@@ -59,14 +61,9 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(login);
   }
 
-  if (AUTH_PAGES.includes(pathname) && authenticated) {
-    const dashboard = request.nextUrl.clone();
-    dashboard.pathname = "/dashboard";
-    dashboard.search = "";
-
-    return NextResponse.redirect(dashboard);
-  }
-
+  // /login is never redirected from here. Laravel gives guests a session cookie
+  // too, so the cookie does not mean signed in: sending its holder to the
+  // dashboard would loop, because the API's 401 sends them straight back.
   return NextResponse.next();
 }
 
