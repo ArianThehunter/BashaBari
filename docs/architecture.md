@@ -76,7 +76,7 @@ This is NOT a microservices architecture. The backend is a well-structured monol
 
 **Context:** Originally specified as MySQL/MariaDB, but deployment target is Supabase (PostgreSQL-based).
 
-**Decision:** Use PostgreSQL 16 everywhere (local dev, staging, production/Supabase).
+**Decision:** Use PostgreSQL everywhere. Production (Supabase) and CI run version 17; local development works on 16 or later. Hosting details are in [ADR-010](../DECISIONS.md).
 
 **Rationale:**
 - Supabase only supports PostgreSQL.
@@ -193,6 +193,6 @@ Target: VPS or Supabase (database) + VPS (application).
                   ▼
         ┌──────────────────┐
         │  Supabase         │
-        │  (PostgreSQL 16)  │
+        │  (PostgreSQL 17)  │
         └──────────────────┘
 ```

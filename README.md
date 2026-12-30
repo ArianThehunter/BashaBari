@@ -12,7 +12,7 @@ BashaBari consolidates property management, tenant lifecycle, rent collection, u
 |-------|-----------|
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, shadcn/ui |
 | Backend | Laravel 13, PHP 8.4 |
-| Database | PostgreSQL 16 |
+| Database | PostgreSQL 17 on Supabase (16+ locally) |
 | Cache / Queue / Session | Redis 7 |
 | Auth | Laravel Sanctum (SPA cookie-based) |
 | Authorization | Per-organization RBAC (roles + permissions), enforced by route middleware |
@@ -24,6 +24,46 @@ BashaBari consolidates property management, tenant lifecycle, rent collection, u
 | Mail (Prod) | AWS SES |
 
 > Frontend tests are not yet set up. Backend tests run against PostgreSQL in CI.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    browser[Browser] --> next[Next.js on Vercel]
+    next -->|"/api and /sanctum rewrites"| api[Laravel API on Render]
+    gateway[SSLCommerz] -->|payment callback| api
+    api --> pg[(PostgreSQL on Supabase)]
+    api --> redis[(Redis: sessions, cache, queue)]
+    redis --> worker[Queue worker]
+    worker --> pg
+    cron[Scheduler] --> pg
+```
+
+### How a gateway payment is captured
+
+```mermaid
+sequenceDiagram
+    participant G as SSLCommerz
+    participant A as Laravel API
+    participant D as PostgreSQL
+    G->>A: Callback with tran_id
+    A->>A: Verify with the gateway driver
+    A->>D: BEGIN, lock invoice, then payment
+    alt payment is pending
+        A->>D: Mark completed, recompute invoice, write ledger entry
+        A->>D: COMMIT
+        A-->>G: 200 reconciled
+    else already completed or refunded
+        A->>D: ROLLBACK, nothing changes
+        A-->>G: 200 already recorded
+    else failed or cancelled
+        A->>D: ROLLBACK, log critical for review
+        A-->>G: 422
+    end
+```
+
+Manual payments and refunds take the same locks in the same order. The reasons
+are in [DECISIONS.md](DECISIONS.md).
 
 ## Multi-tenancy
 
@@ -56,11 +96,12 @@ against their assigned role, and a member with no role holds none.
 
 ```
 BashaBari/
-├── frontend/          # Next.js 15 SPA
-├── backend/           # Laravel 11 API
+├── frontend/          # Next.js 16 SPA
+├── backend/           # Laravel 13 API
 ├── docker/            # Docker configuration files
 ├── docs/              # Architecture & project documentation
 ├── docker-compose.yml # Local development orchestration
+├── DECISIONS.md       # Architecture decision records
 └── README.md
 ```
 
@@ -82,7 +123,8 @@ See [docs/setup.md](docs/setup.md) for detailed installation instructions.
 
 | Document | Description |
 |----------|-------------|
-| [Architecture](docs/architecture.md) | System architecture and decisions |
+| [Architecture](docs/architecture.md) | System architecture and ADR-001 to ADR-007 |
+| [Decisions](DECISIONS.md) | ADR-008 onwards: payment locking, payment statuses, database hosting |
 | [Setup Guide](docs/setup.md) | Local development setup (Windows) |
 | [Database Schema](docs/database-schema.md) | Domain model and entity relationships |
 | [Authentication](docs/auth.md) | Authentication strategy |

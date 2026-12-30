@@ -17,7 +17,7 @@ jobs:
   # lockForUpdate, or the Postgres-specific SQL this codebase relies on.
   # --------------------------------------------------------------------
   backend-tests:
-    name: Backend — Laravel 13 / PHP 8.4 / PostgreSQL 16
+    name: Backend — Laravel 13 / PHP 8.4 / PostgreSQL 17
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,7 +25,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_DB: bashabari_test
           POSTGRES_USER: bashabari
@@ -93,7 +93,8 @@ jobs:
           php artisan migrate --force
 
       - name: Run test suite
-        run: php artisan test
+        # The concurrency tests skip without PostgreSQL. Here a skip is a failure.
+        run: php artisan test --fail-on-skipped
 
   backend-lint:
     name: Backend — Pint

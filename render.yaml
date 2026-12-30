@@ -9,12 +9,7 @@
 # Both now have their own service.
 # ---------------------------------------------------------------------------
 
-databases:
-  - name: bashabari-postgres
-    databaseName: bashabari
-    user: bashabari
-    plan: basic-256mb
-    postgresMajorVersion: "16"
+# PostgreSQL is hosted on Supabase, not here. See DECISIONS.md, ADR-010.
 
 services:
   # ---- Redis (cache, sessions, queue) ----
@@ -51,10 +46,13 @@ services:
 
       - key: DB_CONNECTION
         value: pgsql
-      - key: DATABASE_URL
-        fromDatabase:
-          name: bashabari-postgres
-          property: connectionString
+      # Supabase dashboard -> Connect -> Session pooler (port 5432). Render is
+      # IPv4-only, so the direct connection string does not work from here.
+      # The name must be DB_URL: config/database.php does not read DATABASE_URL.
+      - key: DB_URL
+        sync: false
+      - key: DB_SSLMODE
+        value: require
 
       - key: REDIS_URL
         fromService:
