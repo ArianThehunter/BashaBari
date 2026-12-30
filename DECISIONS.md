@@ -69,3 +69,25 @@ with TLS required. CI runs the same major version, 17.
 2. Set `DB_URL` in the Render dashboard. Never commit it.
 3. Check existing data for repeated `payments.transaction_number` values. The
    new unique index cannot be created while there are any.
+
+## ADR-011: Clear dependency advisories by upgrading, not by ignoring them
+
+**Context.** The lock files had known vulnerabilities: 103 advisories in the
+backend's production packages and 20 vulnerable packages in the frontend. The
+CI audit fails on them.
+
+**Decision.** Upgrade until both audits are clean, and keep the audit rules as
+they are. Before a dependency that handles money or sign-in moves up a major
+version, tests must cover how we use it.
+
+**Trade-offs.**
+- Guzzle moved from 7 to 8 with Laravel's own update. Pinning 7 would have
+  changed less, but left a pin to maintain. `SSLCommerzDriverTest` sends real
+  HTTP to a stand-in server instead of using `Http::fake()`, which skips the
+  client being upgraded. It passed on both versions. It does not prove that
+  SSLCommerz itself behaves like the stand-in.
+- Zod 3 has no fix for its advisory, so the forms moved to Zod 4. The real risk
+  was low, because Zod only checks input in the user's own browser. An ignore
+  rule would have been quicker, but would also hide later advisories.
+- Zod 4 rejects infinite numbers and words its built-in messages differently.
+  Our own messages are unchanged.

@@ -43,7 +43,7 @@ export const addMemberSchema = z.object({
     .min(1, "Email address is required")
     .email("Please enter a valid email address"),
   role_id: z
-    .number({ required_error: "Please select a role" })
+    .number({ error: "Please select a role" })
     .min(1, "Please select a role"),
   property_access: z.array(z.number()).optional().nullable(),
 });

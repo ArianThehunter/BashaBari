@@ -20,7 +20,7 @@ export type PropertyInput = z.infer<typeof propertySchema>;
  * Building Creation / Update Schema
  */
 export const buildingSchema = z.object({
-  property_id: z.number({ required_error: "Property is required" }),
+  property_id: z.number({ error: "Property is required" }),
   name: z.string().min(1, "Building name is required"),
   total_floors: z
     .number()
@@ -35,10 +35,10 @@ export type BuildingInput = z.infer<typeof buildingSchema>;
  * Unit Creation / Update Schema
  */
 export const unitSchema = z.object({
-  floor_id: z.number({ required_error: "Floor is required" }),
+  floor_id: z.number({ error: "Floor is required" }),
   unit_number: z.string().min(1, "Unit number or flat name is required"),
   unit_type: z.enum(["residential", "commercial", "garage", "storage"], {
-    required_error: "Please select a unit type",
+    error: "Please select a unit type",
   }),
   bedrooms: z.number().min(0).optional().nullable(),
   bathrooms: z.number().min(0).optional().nullable(),

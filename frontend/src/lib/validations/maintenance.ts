@@ -4,7 +4,7 @@ import { z } from "zod";
  * Maintenance Request Ticket Schema
  */
 export const maintenanceRequestSchema = z.object({
-  property_id: z.number({ required_error: "Please select a property" }),
+  property_id: z.number({ error: "Please select a property" }),
   building_id: z.number().optional().nullable(),
   unit_id: z.number().optional().nullable(),
   tenant_id: z.number().optional().nullable(),
