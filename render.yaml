@@ -29,6 +29,8 @@ services:
     healthCheckPath: /api/health
     preDeployCommand: php artisan migrate --force
     envVars: &backendEnv
+      - key: APP_NAME
+        value: BashaBari # shown in emails
       - key: APP_ENV
         value: production
       - key: APP_DEBUG
@@ -84,6 +86,11 @@ services:
 
       - key: MAIL_MAILER
         value: ses
+      # Must be an address or domain verified in SES.
+      - key: MAIL_FROM_ADDRESS
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: BashaBari
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY

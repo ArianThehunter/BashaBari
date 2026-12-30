@@ -91,3 +91,26 @@ version, tests must cover how we use it.
   rule would have been quicker, but would also hide later advisories.
 - Zod 4 rejects infinite numbers and words its built-in messages differently.
   Our own messages are unchanged.
+
+## ADR-012: Account emails go through the queue
+
+**Context.** Verification and reset emails were sent during the request. Any
+mail failure returned a 500: sign-up created the account first, so trying again
+said the email was taken. Production uses Amazon SES, whose library was not
+installed, so every send would have failed.
+
+**Decision.** The queue worker sends account emails, with up to five attempts
+over about 20 minutes. Reset jobs are encrypted because they carry the token.
+Asking for a reset gives the same answer whether or not the account exists.
+
+**Trade-offs.**
+- The user no longer sees a failed send. Someone has to watch `failed_jobs`,
+  and no email goes out while the worker is down.
+- Someone who mistypes their email is not told. Sign-up still reveals whether an
+  email is taken; hiding that would need sign-up to finish by email.
+- The AWS library adds about 80 MB. SMTP would avoid it, but needs its own
+  credentials.
+- A reset also signs out the browser it happens in. Otherwise the old session
+  would make the next sign-in fail once.
+- Reset links carry the token in the query string, so analytics drops query
+  strings from every URL.

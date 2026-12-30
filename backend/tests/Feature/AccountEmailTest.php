@@ -66,6 +66,33 @@ class AccountEmailTest extends TestCase
         Notification::assertSentTimes(ResetPassword::class, 1);
     }
 
+    public function test_a_mail_failure_does_not_block_sign_up_or_reset(): void
+    {
+        config([
+            'queue.default' => 'database',
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp.host' => '127.0.0.1',
+            'mail.mailers.smtp.port' => 1,
+        ]);
+
+        $this->postJson('/api/register', [
+            'name' => 'Test Landlord',
+            'email' => 'landlord@example.com',
+            'phone' => '01711000000',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertCreated();
+        $this->postJson('/api/forgot-password', ['email' => 'landlord@example.com'])->assertOk();
+
+        $this->assertDatabaseCount('jobs', 2);
+
+        // A failed attempt goes back on the queue instead of being lost.
+        $this->artisan('queue:work', ['--once' => true]);
+        $this->artisan('queue:work', ['--once' => true]);
+        $this->assertSame([1, 1], DB::table('jobs')->pluck('attempts')->all());
+        $this->assertDatabaseCount('failed_jobs', 0);
+    }
+
     public function test_the_queued_reset_token_is_not_readable(): void
     {
         config(['queue.default' => 'database']);
@@ -74,5 +101,12 @@ class AccountEmailTest extends TestCase
         $user->sendPasswordResetNotification('secret-token');
 
         $this->assertStringNotContainsString('secret-token', DB::table('jobs')->sole()->payload);
+    }
+
+    public function test_the_production_mailer_is_installed(): void
+    {
+        config(['services.ses.region' => 'ap-southeast-1']);
+
+        $this->assertSame('ses', (string) Mail::mailer('ses')->getSymfonyTransport());
     }
 }
