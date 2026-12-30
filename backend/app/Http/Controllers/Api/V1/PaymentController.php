@@ -12,7 +12,6 @@ use App\Services\Payment\PaymentGatewayInterface;
 use App\Services\Payment\PaymentReconciler;
 use App\Support\BusinessTime;
 use App\Support\OrganizationContext;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -194,9 +193,7 @@ class PaymentController extends Controller
                 'invoice_id' => $data['invoice_id'] ?? null,
                 'tenant_id' => $data['tenant_id'],
                 'unit_id' => $data['unit_id'] ?? null,
-                'transaction_number' => PaymentReconciler::newTransactionId(
-                    Carbon::parse($data['payment_date'])
-                ),
+                'transaction_number' => PaymentReconciler::newTransactionId(),
                 'payment_method' => $data['payment_method'],
                 'amount' => $amountPoisha,
                 'store_amount' => $amountPoisha,

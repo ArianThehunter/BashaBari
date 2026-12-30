@@ -6,7 +6,6 @@ use App\Models\Invoice;
 use App\Models\LedgerEntry;
 use App\Models\Payment;
 use App\Support\BusinessTime;
-use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -20,15 +19,13 @@ class PaymentReconciler
     /**
      * Generate an unguessable transaction reference.
      *
-     * The previous scheme was "TRX-YYYYMM-" plus rand(100,999): 900 values per
-     * month, so an attacker could enumerate live transactions, and collisions
-     * were near-certain at any real volume.
+     * "TRX-" plus a ULID is exactly 30 characters, SSLCommerz's documented
+     * limit for `tran_id`. Do not lengthen it: the gateway would refuse the
+     * checkout, or return an id that no longer matches our row.
      */
-    public static function newTransactionId(?CarbonInterface $date = null): string
+    public static function newTransactionId(): string
     {
-        $date ??= BusinessTime::now();
-
-        return 'TRX-'.$date->format('Ym').'-'.strtoupper(Str::random(4)).'-'.Str::uuid()->toString();
+        return 'TRX-'.Str::ulid();
     }
 
     /**
