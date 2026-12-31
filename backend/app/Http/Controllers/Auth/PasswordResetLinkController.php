@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Validation\ValidationException;
 
 class PasswordResetLinkController extends Controller
 {
     /**
      * Handle an incoming password reset link request.
+     *
+     * The answer is always the same. Saying that an email is unknown, or was
+     * asked for too recently, would reveal who has an account.
      */
     public function store(Request $request): JsonResponse
     {
@@ -19,19 +21,10 @@ class PasswordResetLinkController extends Controller
             'email' => ['required', 'email'],
         ]);
 
-        // We send the reset link using Laravel's built-in Password broker
-        $status = Password::sendResetLink(
-            $request->only('email')
-        );
-
-        if ($status !== Password::RESET_LINK_SENT) {
-            throw ValidationException::withMessages([
-                'email' => [__($status)],
-            ]);
-        }
+        Password::sendResetLink($request->only('email'));
 
         return response()->json([
-            'message' => __($status),
+            'message' => 'If an account uses this email, a reset link is on its way.',
         ]);
     }
 }

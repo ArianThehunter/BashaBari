@@ -35,7 +35,7 @@ export default function ForgotPasswordPage() {
       const res = await forgotPassword(data);
       setSuccessMessage(res.message || "Password reset link has been sent to your email.");
     } catch {
-      setServerError("Could not send password reset link. Please verify your email address.");
+      setServerError("Could not request a reset link. Please wait a minute and try again.");
     }
   };
 
