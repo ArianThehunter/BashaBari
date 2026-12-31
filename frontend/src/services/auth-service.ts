@@ -65,10 +65,16 @@ export const authService = {
   },
 
   /**
-   * Fetch current authenticated user.
+   * Fetch the current user, or null for a guest.
+   *
+   * Here a 401 is an answer, not an expired session. Letting it through as an
+   * error would make the interceptor in lib/api.ts send guests to /login, even
+   * from public pages such as /register.
    */
-  async getProfile(): Promise<User> {
-    const response = await api.get<{ data: User }>("/api/v1/user");
-    return response.data.data;
+  async getProfile(): Promise<User | null> {
+    const response = await api.get<{ data: User }>("/api/v1/user", {
+      validateStatus: (status) => (status >= 200 && status < 300) || status === 401,
+    });
+    return response.status === 401 ? null : response.data.data;
   },
 };
