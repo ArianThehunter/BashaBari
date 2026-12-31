@@ -4,7 +4,7 @@ import { z } from "zod";
  * Initiate SSLCommerz Session Schema
  */
 export const initiateSslcommerzSchema = z.object({
-  invoice_id: z.number({ required_error: "Please select an unpaid invoice" }),
+  invoice_id: z.number({ error: "Please select an unpaid invoice" }),
 });
 
 export type InitiateSslcommerzInput = z.infer<typeof initiateSslcommerzSchema>;
@@ -13,7 +13,7 @@ export type InitiateSslcommerzInput = z.infer<typeof initiateSslcommerzSchema>;
  * Manual Payment Recording Schema
  */
 export const paymentSchema = z.object({
-  tenant_id: z.number({ required_error: "Please select a tenant" }),
+  tenant_id: z.number({ error: "Please select a tenant" }),
   invoice_id: z.number().optional().nullable(),
   unit_id: z.number().optional().nullable(),
   payment_method: z.enum([

@@ -15,7 +15,7 @@ export type InvoiceItemInput = z.infer<typeof invoiceItemSchema>;
  * Manual Invoice Creation Schema
  */
 export const invoiceSchema = z.object({
-  tenant_id: z.number({ required_error: "Please select a tenant" }),
+  tenant_id: z.number({ error: "Please select a tenant" }),
   unit_id: z.number().optional().nullable(),
   lease_id: z.number().optional().nullable(),
   billing_period_month: z.number().min(1).max(12),
